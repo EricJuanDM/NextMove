@@ -1,6 +1,7 @@
 import psycopg2
 from flask import Flask, render_template, request, redirect, url_for, session
 from datetime import datetime
+from werkzeug.security import generate_password_hash, check_password_hash
 # Importando as "Gavetas" (Blueprints)
 from votacao import votacao_bp
 from portaria import portaria_bp
