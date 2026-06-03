@@ -21,7 +21,9 @@
         <div class="nav-links" id="navLinks">
             <a href="/">Home</a>
             <a href="/cronograma">Cronograma</a>
-            
+            {% if session.get('nivel_acesso') in ['admin', 'superadmin'] %}
+            <a href="/portaria" style="color: #00a8ff;">Portaria</a>
+            {% endif %}
             {% if session.get('usuario_id') %}
                 <div class="user-profile">
                     <div class="user-avatar" onclick="toggleDropdown()">

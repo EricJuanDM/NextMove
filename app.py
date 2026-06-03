@@ -400,7 +400,29 @@ def deletar_conquista(id):
     conn.close()
     return redirect('/admin/conquistas')
 
+@app.route('/gerar_chave_batalha', methods=['POST'])
+def gerar_chave_batalha():
+    # Proteção de segurança
+    if session.get('nivel_acesso') not in ['admin', 'superadmin']:
+        return redirect('/')
 
+    formato_escolhido = request.form.get('formato')
+
+    if formato_escolhido == 'top8':
+        # Aqui você chama a lógica/rota do Top 8 que você já tinha
+        return redirect('/gerar_bracket_8')
+        
+    elif formato_escolhido == 'top12':
+        # Adicione aqui o redirecionamento ou lógica para gerar as chaves de 12
+        # Exemplo: return redirect('/gerar_bracket_12')
+        pass
+        
+    elif formato_escolhido == 'suico16':
+        # Adicione aqui o redirecionamento ou lógica para gerar o suíço de 16
+        # Exemplo: return redirect('/gerar_bracket_suico_16')
+        pass
+
+    return redirect('/admin')
 
 if __name__ == '__main__':
     app.run(debug=True)
