@@ -31,19 +31,26 @@ def venda_porta():
                         (nome_comprador, email_gerado, 'venda_porta', 'comum'))
             usuario_id = cursor.fetchone()[0]
             
+            # CORREÇÃO AQUI: Mudou de 'competidor' para 'batalhas'
             if tipo_ingresso == 'aula_1': ingressos_reais = ['aula_1', 'espectador']
             elif tipo_ingresso == 'aula_2': ingressos_reais = ['aula_2', 'espectador']
             elif tipo_ingresso == 'pacote_aulas': ingressos_reais = ['aula_1', 'aula_2', 'espectador']
-            elif tipo_ingresso == 'competidor': ingressos_reais = ['batalhas', 'espectador']
+            elif tipo_ingresso == 'batalhas': ingressos_reais = ['batalhas', 'espectador']
             else: ingressos_reais = ['espectador']
             
             for ing in ingressos_reais:
-                    cursor.execute('SELECT id FROM ingressos WHERE usuario_id = %s AND tipo_ingresso = %s', (usuario_id, ing))
-                    ingresso_ja_existe = cursor.fetchone()
-                    
-                    if not ingresso_ja_existe:
-                        cursor.execute('INSERT INTO ingressos (usuario_id, tipo_ingresso, checkin_realizado) VALUES (%s, %s, FALSE)', (usuario_id, ing))
+                cursor.execute('SELECT id FROM ingressos WHERE usuario_id = %s AND tipo_ingresso = %s', (usuario_id, ing))
+                ingresso_ja_existe = cursor.fetchone()
                 
+                if not ingresso_ja_existe:
+                    # CORREÇÃO: Venda na porta já entra com check-in = TRUE (DENTRO)
+                    cursor.execute('INSERT INTO ingressos (usuario_id, tipo_ingresso, checkin_realizado) VALUES (%s, %s, TRUE)', (usuario_id, ing))
+            
+            # AUTOMATIZAÇÃO: Adiciona direto na chave do torneio
+            if 'batalhas' in ingressos_reais:
+                cursor.execute('SELECT id FROM competidores WHERE nome = %s', (nome_comprador,))
+                if not cursor.fetchone():
+                    cursor.execute('INSERT INTO competidores (nome) VALUES (%s)', (nome_comprador,))
                 
             conn.commit()
             return render_template('portaria/venda_porta.html', mensagem_sucesso=f"Venda registrada! {nome_comprador} já está com check-in feito.")
@@ -112,7 +119,6 @@ def confirmar_checkin(ingresso_id):
 
 @portaria_bp.route('/venda_antecipada', methods=['GET', 'POST'])
 def venda_antecipada():
-    # Segurança de Admin
     if session.get('nivel_acesso') not in ['admin', 'superadmin']:
         return redirect('/')
 
@@ -125,7 +131,15 @@ def venda_antecipada():
         cursor = conn.cursor()
         
         try:
-            # 1. O Radar: Puxa o ID e o Nome que já está no banco
+            # CORREÇÃO AQUI: Mudou de 'competidor' para 'batalhas'
+            ingressos_reais = []
+            if tipo == 'aula_1': ingressos_reais = ['aula_1', 'espectador']
+            elif tipo == 'aula_2': ingressos_reais = ['aula_2', 'espectador']
+            elif tipo == 'pacote_aulas': ingressos_reais = ['aula_1', 'aula_2', 'espectador']
+            elif tipo == 'batalhas': ingressos_reais = ['batalhas', 'espectador']
+            else: ingressos_reais = ['espectador']
+
+            # Verifica se usuário já existe
             cursor.execute('SELECT id, nome_completo FROM usuarios WHERE email = %s', (email,))
             usuario_existente = cursor.fetchone()
 
@@ -136,35 +150,31 @@ def venda_antecipada():
                 if not nome_banco or str(nome_banco).strip() == "":
                     cursor.execute('UPDATE usuarios SET nome_completo = %s WHERE id = %s', (nome, usuario_id))
                     nome_banco = nome
-
-                ingressos_reais = []
-                if tipo == 'aula_1': ingressos_reais = ['aula_1', 'espectador']
-                elif tipo == 'aula_2': ingressos_reais = ['aula_2', 'espectador']
-                elif tipo == 'pacote_aulas': ingressos_reais = ['aula_1', 'aula_2', 'espectador']
-                elif tipo == 'competidor': ingressos_reais = ['batalhas', 'espectador']
-                else: ingressos_reais = ['espectador']
-
-                for ing in ingressos_reais:
-                    cursor.execute('SELECT id FROM ingressos WHERE usuario_id = %s AND tipo_ingresso = %s', (usuario_id, ing))
-                    ingresso_ja_existe = cursor.fetchone()
-                    
-                    if not ingresso_ja_existe:
-                        cursor.execute('INSERT INTO ingressos (usuario_id, tipo_ingresso, checkin_realizado) VALUES (%s, %s, FALSE)', (usuario_id, ing))
                 
-                conn.commit()
                 msg = f"✅ Ingresso adicionado! (Nota: O e-mail usado já pertencia a {nome_banco}, então o ingresso foi para a conta dele)."
-                
             else:
                 senha_padrao = "nextmove2026"
                 cursor.execute('''
                     INSERT INTO usuarios (nome_completo, email, senha, nivel_acesso) 
                     VALUES (%s, %s, %s, 'comum') RETURNING id
                 ''', (nome, email, senha_padrao))
-                novo_usuario_id = cursor.fetchone()[0]
-                
-                cursor.execute('INSERT INTO ingressos (usuario_id, tipo_ingresso, checkin_realizado) VALUES (%s, %s, FALSE)', (novo_usuario_id, tipo))
+                usuario_id = cursor.fetchone()[0]
                 msg = f"✅ Conta criada e ingresso adicionado! Avise {nome} que a senha de acesso é: {senha_padrao}"
-            
+
+            # Cadastra os ingressos no banco para o usuario_id encontrado/criado
+            for ing in ingressos_reais:
+                cursor.execute('SELECT id FROM ingressos WHERE usuario_id = %s AND tipo_ingresso = %s', (usuario_id, ing))
+                ingresso_ja_existe = cursor.fetchone()
+                
+                if not ingresso_ja_existe:
+                    cursor.execute('INSERT INTO ingressos (usuario_id, tipo_ingresso, checkin_realizado) VALUES (%s, %s, FALSE)', (usuario_id, ing))
+
+            # AUTOMATIZAÇÃO: Adiciona direto na chave do torneio
+            if 'batalhas' in ingressos_reais:
+                cursor.execute('SELECT id FROM competidores WHERE nome = %s', (nome,))
+                if not cursor.fetchone():
+                    cursor.execute('INSERT INTO competidores (nome) VALUES (%s)', (nome,))
+
             conn.commit()
             return render_template('portaria/venda_antecipada.html', mensagem_sucesso=msg)
 
