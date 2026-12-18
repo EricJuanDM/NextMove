@@ -37,7 +37,7 @@ def _pegar_pool():
             if _pool is None:
                 _pool = psycopg2.pool.ThreadedConnectionPool(
                     1, MAX_CONEXOES, URL_BANCO,
-                    connect_timeout=10,
+                    connect_timeout=30,  # o Neon pode levar alguns segundos para "acordar"
                     keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=3,
                 )
     return _pool
