@@ -12,9 +12,9 @@ import re
 import unicodedata
 from collections import Counter, defaultdict
 
-import psycopg2
+from psycopg2.extras import execute_values
 from flask import Blueprint, render_template, request, redirect, url_for, session, flash
-from config import URL_BANCO
+from db import conectar as conectar_banco
 
 premios_bp = Blueprint('premios_bp', __name__)
 
@@ -46,7 +46,7 @@ _tabelas_prontas = False
 
 def conectar():
     global _tabelas_prontas
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar_banco()
     if not _tabelas_prontas:
         criar_tabelas(conn)
         _tabelas_prontas = True
@@ -147,7 +147,10 @@ def agrupar_indicacoes(cur, categoria_id):
     textos = [t[0] for t in cur.fetchall()]
     cur.execute('SELECT variante, nome_final FROM premio_apelidos WHERE categoria_id = %s', (categoria_id,))
     apelidos = dict(cur.fetchall())
+    return agrupar_textos(textos, apelidos)
 
+
+def agrupar_textos(textos, apelidos):
     grupos = defaultdict(lambda: {'total': 0, 'grafias': Counter(), 'nome_final': None})
     for texto in textos:
         norm = normalizar(texto)
@@ -206,30 +209,37 @@ def premios():
             if not usuario_id:
                 return redirect('/login')
             if etapa == 'indicacoes':
+                # Tudo numa consulta só para salvar e outra para apagar os campos deixados em branco
+                salvar, apagar = [], []
                 for cat in categorias:
                     texto = (request.form.get(f'cat_{cat["id"]}') or '').strip()[:80]
                     if texto:
-                        cur.execute('''
-                            INSERT INTO premio_indicacoes (categoria_id, usuario_id, texto) VALUES (%s, %s, %s)
-                            ON CONFLICT (categoria_id, usuario_id) DO UPDATE SET texto = EXCLUDED.texto, criado_em = NOW()
-                        ''', (cat['id'], usuario_id, texto))
+                        salvar.append((cat['id'], usuario_id, texto))
                     else:
-                        cur.execute('DELETE FROM premio_indicacoes WHERE categoria_id = %s AND usuario_id = %s',
-                                    (cat['id'], usuario_id))
+                        apagar.append(cat['id'])
+                if salvar:
+                    execute_values(cur, '''
+                        INSERT INTO premio_indicacoes (categoria_id, usuario_id, texto) VALUES %s
+                        ON CONFLICT (categoria_id, usuario_id) DO UPDATE SET texto = EXCLUDED.texto, criado_em = NOW()
+                    ''', salvar)
+                if apagar:
+                    cur.execute('DELETE FROM premio_indicacoes WHERE usuario_id = %s AND categoria_id = ANY(%s)',
+                                (usuario_id, apagar))
                 conn.commit()
                 flash('Indicações salvas! Você pode voltar e mudar até a etapa 1 fechar.')
             elif etapa == 'votacao':
+                cur.execute('SELECT id, categoria_id FROM premio_finalistas')
+                finalista_da_categoria = {f_id: cat_id for f_id, cat_id in cur.fetchall()}
+                votos = []
                 for cat in categorias:
-                    escolhido = request.form.get(f'cat_{cat["id"]}')
-                    if not escolhido or not escolhido.isdigit():
-                        continue
-                    cur.execute('SELECT id FROM premio_finalistas WHERE id = %s AND categoria_id = %s',
-                                (int(escolhido), cat['id']))
-                    if cur.fetchone():
-                        cur.execute('''
-                            INSERT INTO premio_votos (categoria_id, finalista_id, usuario_id) VALUES (%s, %s, %s)
-                            ON CONFLICT (categoria_id, usuario_id) DO UPDATE SET finalista_id = EXCLUDED.finalista_id, criado_em = NOW()
-                        ''', (cat['id'], int(escolhido), usuario_id))
+                    escolhido = request.form.get(f'cat_{cat["id"]}') or ''
+                    if escolhido.isdigit() and finalista_da_categoria.get(int(escolhido)) == cat['id']:
+                        votos.append((cat['id'], int(escolhido), usuario_id))
+                if votos:
+                    execute_values(cur, '''
+                        INSERT INTO premio_votos (categoria_id, finalista_id, usuario_id) VALUES %s
+                        ON CONFLICT (categoria_id, usuario_id) DO UPDATE SET finalista_id = EXCLUDED.finalista_id, criado_em = NOW()
+                    ''', votos)
                 conn.commit()
                 flash('Votos salvos! Você pode mudar seu voto até a votação fechar.')
             return redirect(url_for('premios_bp.premios'))
@@ -258,23 +268,33 @@ def premios():
         conn.close()
 
 
+def contar_votos(cur):
+    """Uma consulta só: {categoria_id: [(finalista_id, nome, citacoes, votos), ...]} do mais votado ao menos."""
+    cur.execute('''
+        SELECT f.categoria_id, f.id, f.nome, f.citacoes, COUNT(v.id) AS votos
+        FROM premio_finalistas f
+        LEFT JOIN premio_votos v ON v.finalista_id = f.id
+        GROUP BY f.id
+        ORDER BY votos DESC, f.citacoes DESC, f.nome
+    ''')
+    por_categoria = defaultdict(list)
+    for cat_id, f_id, nome, citacoes, votos in cur.fetchall():
+        por_categoria[cat_id].append({'id': f_id, 'nome': nome, 'citacoes': citacoes, 'votos': votos})
+    return por_categoria
+
+
 def calcular_vencedores(cur, categorias):
     """Para cada categoria, devolve o(s) finalista(s) com mais votos (empate mostra todos)."""
+    if not categorias:
+        return []
+    votos = contar_votos(cur)
     resultado = []
     for cat in categorias:
-        cur.execute('''
-            SELECT f.nome, COUNT(v.id) AS votos
-            FROM premio_finalistas f
-            LEFT JOIN premio_votos v ON v.finalista_id = f.id
-            WHERE f.categoria_id = %s
-            GROUP BY f.id, f.nome
-            ORDER BY votos DESC
-        ''', (cat['id'],))
-        linhas = cur.fetchall()
-        if not linhas or linhas[0][1] == 0:
+        linhas = votos.get(cat['id'], [])
+        if not linhas or linhas[0]['votos'] == 0:
             continue
-        topo = linhas[0][1]
-        resultado.append({'categoria': cat['nome'], 'nomes': [n for n, v in linhas if v == topo]})
+        topo = linhas[0]['votos']
+        resultado.append({'categoria': cat['nome'], 'nomes': [f['nome'] for f in linhas if f['votos'] == topo]})
     return resultado
 
 
@@ -292,22 +312,24 @@ def admin_premios():
         etapa = pegar_etapa(cur)
         categorias = pegar_categorias(cur)
 
-        cur.execute('SELECT COUNT(DISTINCT usuario_id) FROM premio_indicacoes')
-        pessoas_indicaram = cur.fetchone()[0]
-        cur.execute('SELECT COUNT(DISTINCT usuario_id) FROM premio_votos')
-        pessoas_votaram = cur.fetchone()[0]
+        cur.execute('''SELECT (SELECT COUNT(DISTINCT usuario_id) FROM premio_indicacoes),
+                              (SELECT COUNT(DISTINCT usuario_id) FROM premio_votos)''')
+        pessoas_indicaram, pessoas_votaram = cur.fetchone()
+
+        # Poucas consultas para tudo (antes eram 2 por categoria)
+        textos = defaultdict(list)
+        cur.execute('SELECT categoria_id, texto FROM premio_indicacoes')
+        for cat_id, texto in cur.fetchall():
+            textos[cat_id].append(texto)
+        apelidos = defaultdict(dict)
+        cur.execute('SELECT categoria_id, variante, nome_final FROM premio_apelidos')
+        for cat_id, variante, nome_final in cur.fetchall():
+            apelidos[cat_id][variante] = nome_final
+        votos = contar_votos(cur)
 
         for cat in categorias:
-            cat['grupos'], cat['total_indicacoes'] = agrupar_indicacoes(cur, cat['id'])
-            cur.execute('''
-                SELECT f.id, f.nome, f.citacoes, COUNT(v.id) AS votos
-                FROM premio_finalistas f
-                LEFT JOIN premio_votos v ON v.finalista_id = f.id
-                WHERE f.categoria_id = %s
-                GROUP BY f.id, f.nome, f.citacoes
-                ORDER BY votos DESC, f.citacoes DESC, f.nome
-            ''', (cat['id'],))
-            cat['finalistas'] = [{'id': r[0], 'nome': r[1], 'citacoes': r[2], 'votos': r[3]} for r in cur.fetchall()]
+            cat['grupos'], cat['total_indicacoes'] = agrupar_textos(textos[cat['id']], apelidos[cat['id']])
+            cat['finalistas'] = votos.get(cat['id'], [])
             cat['total_votos'] = sum(f['votos'] for f in cat['finalistas'])
             nomes_finalistas = {normalizar(f['nome']) for f in cat['finalistas']}
             for g in cat['grupos']:

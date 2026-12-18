@@ -6,7 +6,8 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from votacao import votacao_bp
 from portaria import portaria_bp
 from premios import premios_bp
-from config import URL_BANCO, SECRET_KEY
+from config import SECRET_KEY
+from db import conectar, devolver_conexoes
 
 app = Flask(__name__)
 app.secret_key = SECRET_KEY
@@ -15,10 +16,11 @@ app.secret_key = SECRET_KEY
 app.register_blueprint(votacao_bp)
 app.register_blueprint(portaria_bp)
 app.register_blueprint(premios_bp)
+app.teardown_appcontext(devolver_conexoes)  # devolve conexões esquecidas ao pool
 
 
 def init_db():
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS usuarios (
@@ -66,7 +68,7 @@ def cadastro():
         senha = request.form.get('senha')
         
         try:
-            conn = psycopg2.connect(URL_BANCO)
+            conn = conectar()
             cursor = conn.cursor()
             
             # 1. O Radar anti-duplicata
@@ -98,7 +100,7 @@ def login():
         email_digitado = request.form.get('email').strip().lower() # Sanitização!
         senha_digitada = request.form.get('senha')
 
-        conn = psycopg2.connect(URL_BANCO)
+        conn = conectar()
         cursor = conn.cursor()
         
         try:
@@ -142,7 +144,7 @@ def completar_perfil():
     if request.method == 'POST':
         novo_nome = request.form.get('nome_completo')
         try:
-            conn = psycopg2.connect(URL_BANCO)
+            conn = conectar()
             cursor = conn.cursor()
             cursor.execute('UPDATE usuarios SET nome_completo = %s WHERE id = %s', (novo_nome, usuario_id))
             conn.commit()
@@ -174,7 +176,7 @@ def meus_ingressos():
         return redirect('/login')
     
     usuario_id = session['usuario_id']
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
     
     try:
@@ -196,7 +198,7 @@ def meus_ingressos():
 # ==========================================
 @app.route('/agenda')
 def pagina_agenda():
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
     
     # Puxa os dados principais (O COALESCE evita que venha 'None' na tela)
@@ -206,21 +208,21 @@ def pagina_agenda():
     ''')
     eventos_raw = cursor.fetchall()
 
+    # Coreografias de todas as competições numa consulta só (antes era uma por evento)
+    ids_participacao = [ev[0] for ev in eventos_raw if ev[6] == 'PARTICIPACAO']
+    coreografias_por_evento = {}
+    if ids_participacao:
+        cursor.execute("SELECT agenda_id, nome_coreografia, modalidade FROM agenda_coreografias WHERE agenda_id = ANY(%s)", (ids_participacao,))
+        for agenda_id, nome_coreo, modalidade in cursor.fetchall():
+            coreografias_por_evento.setdefault(agenda_id, []).append({'nome': nome_coreo, 'modalidade': modalidade})
+
     eventos_formatados = []
     for ev in eventos_raw:
-        evento_dict = {
+        eventos_formatados.append({
             'id': ev[0], 'nome': ev[1], 'data': ev[2], 'tipo': ev[3],
-            'local': ev[4], 'link': ev[5], 'origem': ev[6], 'coreografias': []
-        }
-        
-        # Se for competição, puxa a lista de coreografias do banco
-        if evento_dict['origem'] == 'PARTICIPACAO':
-            cursor.execute("SELECT nome_coreografia, modalidade FROM agenda_coreografias WHERE agenda_id = %s", (ev[0],))
-            coreos = cursor.fetchall()
-            for c in coreos:
-                evento_dict['coreografias'].append({'nome': c[0], 'modalidade': c[1]})
-                
-        eventos_formatados.append(evento_dict)
+            'local': ev[4], 'link': ev[5], 'origem': ev[6],
+            'coreografias': coreografias_por_evento.get(ev[0], [])
+        })
 
     conn.close()
     return render_template('PUBLICA/agenda.html', eventos=eventos_formatados)
@@ -233,7 +235,7 @@ def pagina_agenda():
 def editar_evento(id):
     if session.get('nivel_acesso') != 'superadmin': return redirect('/')
     
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
 
     if request.method == 'POST':
@@ -277,7 +279,7 @@ def editar_evento(id):
 def admin_agenda():
     if session.get('nivel_acesso') != 'superadmin': return redirect('/')
     
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
     
     # Captura o ID de edição da URL (ex: /admin/agenda?edit_id=5)
@@ -348,7 +350,7 @@ def admin_agenda():
 def deletar_evento(id):
     if session.get('nivel_acesso') != 'superadmin': return redirect('/')
     
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
     cursor.execute("DELETE FROM agenda WHERE id = %s", (id,))
     conn.commit()
@@ -359,7 +361,7 @@ def deletar_evento(id):
 
 @app.route('/titulos')
 def titulos():
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
     cursor.execute("SELECT titulo, colocacao, categoria, ano, descricao FROM conquistas ORDER BY ano DESC")
     conquistas_db = cursor.fetchall()
@@ -370,7 +372,7 @@ def titulos():
 def admin_conquistas():
     if session.get('nivel_acesso') != 'superadmin': return redirect('/')
     
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
 
     if request.method == 'POST':
@@ -395,7 +397,7 @@ def admin_conquistas():
 @app.route('/admin/conquistas/deletar/<int:id>')
 def deletar_conquista(id):
     if session.get('nivel_acesso') != 'superadmin': return redirect('/')
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
     cursor.execute("DELETE FROM conquistas WHERE id = %s", (id,))
     conn.commit()
