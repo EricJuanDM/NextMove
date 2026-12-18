@@ -260,3 +260,29 @@ input[type="text"]:focus, input[type="password"]:focus {
         right: 0; /* Desliza para dentro */
     }
 }
+/* Menu do perfil: nunca passa do fim da tela (rola se tiver muitos itens) */
+.profile-dropdown {
+    max-height: calc(100vh - 90px);
+    overflow-y: auto;
+}
+
+@media (max-width: 768px) {
+    /* No menu lateral do celular, o menu do perfil abre logo abaixo do avatar, dentro do painel */
+    .nav-links {
+        overflow-y: auto;
+        justify-content: flex-start;
+        flex-wrap: nowrap; /* sem isso o perfil aberto pula para uma segunda coluna fora da tela */
+        padding-top: 80px;
+    }
+    .user-profile {
+        flex-direction: column;
+        align-items: center;
+        width: 100%;
+    }
+    .profile-dropdown {
+        position: static;
+        width: 100%;
+        max-height: none;
+        margin-top: 15px;
+    }
+}
