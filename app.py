@@ -6,16 +6,16 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from votacao import votacao_bp
 from portaria import portaria_bp
 from premios import premios_bp
+from config import URL_BANCO, SECRET_KEY
 
 app = Flask(__name__)
-app.secret_key = 'chave_secreta_next_move' 
+app.secret_key = SECRET_KEY
 
 # Ligando as gavetas no app principal
 app.register_blueprint(votacao_bp)
 app.register_blueprint(portaria_bp)
 app.register_blueprint(premios_bp)
 
-URL_BANCO = 'postgresql://neondb_owner:npg_F4Lr8SMQBqYy@ep-snowy-fog-ad66vpfz-pooler.c-2.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require'
 
 def init_db():
     conn = psycopg2.connect(URL_BANCO)

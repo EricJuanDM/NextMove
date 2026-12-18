@@ -1,9 +1,9 @@
 from flask import Blueprint, render_template, request, redirect, session, jsonify
 import psycopg2
+from config import URL_BANCO
 
 # Cria o "módulo" da portaria
 portaria_bp = Blueprint('portaria', __name__)
-URL_BANCO = 'postgresql://neondb_owner:npg_F4Lr8SMQBqYy@ep-snowy-fog-ad66vpfz-pooler.c-2.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require'
 
 @portaria_bp.route('/portaria')
 def painel_portaria():
