@@ -1,0 +1,74 @@
+{% extends 'base.html' %}
+
+{% block title %}Prêmios Next Move{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='premios.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="premios-wrap">
+    <h1 class="premios-titulo">PRÊMIOS <span>NEXT MOVE</span></h1>
+
+    {% with msgs = get_flashed_messages() %}
+        {% for m in msgs %}<div class="premio-aviso">// {{ m }}</div>{% endfor %}
+    {% endwith %}
+
+    {% if etapa == 'indicacoes' %}
+        <p class="premios-sub">// ETAPA 1: INDICAÇÕES<br>Escreva quem você acha que merece cada prêmio. Pode deixar em branco o que não souber.</p>
+        {% if not logado %}
+            <div class="premio-aviso">Faça <a href="/login" style="color: var(--neon-gold);">login</a> para mandar suas indicações.</div>
+        {% else %}
+            <form method="POST">
+                {% for cat in categorias %}
+                <div class="premio-card">
+                    <h3>> {{ cat.nome }}</h3>
+                    <input type="text" name="cat_{{ cat.id }}" maxlength="80" value="{{ minhas.get(cat.id, '') }}" placeholder="Nome de quem você indica">
+                </div>
+                {% endfor %}
+                <button type="submit" class="btn btn-green premio-enviar">ENVIAR INDICAÇÕES</button>
+            </form>
+        {% endif %}
+
+    {% elif etapa == 'votacao' %}
+        <p class="premios-sub">// ETAPA 2: VOTAÇÃO FINAL<br>Esses foram os mais citados. Escolha um em cada categoria.</p>
+        {% if not logado %}
+            <div class="premio-aviso">Faça <a href="/login" style="color: var(--neon-gold);">login</a> para votar.</div>
+        {% else %}
+            <form method="POST">
+                {% for cat in categorias if finalistas.get(cat.id) %}
+                <div class="premio-card">
+                    <h3>> {{ cat.nome }}</h3>
+                    <div class="premio-opcoes">
+                        {% for f in finalistas[cat.id] %}
+                        <label class="premio-opcao">
+                            <input type="radio" name="cat_{{ cat.id }}" value="{{ f.id }}" {% if minhas.get(cat.id) == f.id %}checked{% endif %}>
+                            <span>{{ f.nome }}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% else %}
+                <div class="premio-aviso">Os finalistas ainda estão sendo escolhidos. Volte daqui a pouco!</div>
+                {% endfor %}
+                <button type="submit" class="btn btn-green premio-enviar">CONFIRMAR VOTOS</button>
+            </form>
+        {% endif %}
+
+    {% elif etapa == 'encerrada' %}
+        <p class="premios-sub">// VOTAÇÃO ENCERRADA<br>Obrigado por votar! Os vencedores vão aparecendo aqui conforme forem anunciados.</p>
+    {% else %}
+        <p class="premios-sub">// EM BREVE<br>A votação ainda não abriu. Fica ligado!</p>
+    {% endif %}
+
+    {% if vencedores %}
+        <h2 class="premios-titulo" style="margin-top: 40px; font-size: 1.5rem;">// <span>VENCEDORES</span></h2>
+        {% for v in vencedores %}
+        <div class="premio-card vencedor-card">
+            <h3>{{ v.categoria }}</h3>
+            <div class="vencedor-nome">{{ v.nomes | join(' & ') }}</div>
+        </div>
+        {% endfor %}
+    {% endif %}
+</div>
+{% endblock %}

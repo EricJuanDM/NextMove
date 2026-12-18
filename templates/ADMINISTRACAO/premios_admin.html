@@ -1,0 +1,157 @@
+{% extends 'base.html' %}
+
+{% block title %}Admin Prêmios | Next Move{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='premios.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="premios-wrap" style="max-width: 1100px;">
+    <h1 class="premios-titulo">PAINEL <span>PRÊMIOS</span></h1>
+    <p class="premios-sub"><a href="/premios" target="_blank" style="color: #00a8ff;">> abrir página pública</a></p>
+
+    {% with msgs = get_flashed_messages() %}
+        {% for m in msgs %}<div class="premio-aviso">// {{ m }}</div>{% endfor %}
+    {% endwith %}
+
+    <form method="POST" action="/admin/premios/acao" class="adm-resumo">
+        <input type="hidden" name="acao" value="etapa">
+        <label>ETAPA_ATUAL:</label>
+        <select name="etapa" onchange="this.form.submit()">
+            {% for k, nome in etapas.items() %}
+            <option value="{{ k }}" {% if k == etapa %}selected{% endif %}>{{ nome }}</option>
+            {% endfor %}
+        </select>
+        <span>Pessoas que indicaram: <span class="adm-num">{{ pessoas_indicaram }}</span></span>
+        <span>Pessoas que votaram: <span class="adm-num">{{ pessoas_votaram }}</span></span>
+    </form>
+
+    <div class="adm-indice">
+        {% for cat in categorias %}
+        <a href="#cat-{{ cat.id }}" class="{% if cat.revelada %}revelada{% endif %}">{{ cat.nome }}</a>
+        {% endfor %}
+    </div>
+
+    {% for cat in categorias %}
+    <div class="adm-cat" id="cat-{{ cat.id }}">
+        <div class="adm-cat-topo">
+            <h3>> {{ cat.nome }}</h3>
+            <div class="adm-inline" style="margin: 0;">
+                <form method="POST" action="/admin/premios/acao">
+                    <input type="hidden" name="acao" value="revelar">
+                    <input type="hidden" name="categoria_id" value="{{ cat.id }}">
+                    {% if cat.revelada %}
+                        <button class="btn-mini verde">✓ REVELADA (esconder)</button>
+                    {% else %}
+                        <button class="btn-mini ouro" {% if not cat.total_votos %}disabled title="Ainda sem votos"{% endif %}>REVELAR VENCEDOR</button>
+                    {% endif %}
+                </form>
+                <form method="POST" action="/admin/premios/acao" onsubmit="return confirm('Apagar essa categoria com todas as indicações e votos?');">
+                    <input type="hidden" name="acao" value="remover_categoria">
+                    <input type="hidden" name="categoria_id" value="{{ cat.id }}">
+                    <button class="btn-mini vermelho">apagar</button>
+                </form>
+            </div>
+        </div>
+
+        <div class="adm-cols">
+            <!-- ETAPA 1: INDICAÇÕES AGRUPADAS -->
+            <div>
+                <div class="adm-bloco-titulo">// INDICAÇÕES ({{ cat.total_indicacoes }}) - MAIS CITADOS</div>
+                {% if cat.grupos %}
+                <form method="POST" action="/admin/premios/acao">
+                    <input type="hidden" name="categoria_id" value="{{ cat.id }}">
+                    <table class="adm-tabela">
+                        {% for g in cat.grupos %}
+                        <tr>
+                            <td style="width: 20px;"><input type="checkbox" name="chaves" value="{{ g.chave }}"></td>
+                            <td>
+                                <strong>{{ g.nome }}</strong>
+                                {% if g.eh_finalista %}<span class="adm-tag">★ finalista</span>{% endif %}
+                                {% if g.grafias | length > 1 or g.juntado %}
+                                    <div class="adm-grafias">escrito como: {% for grafia, qtd in g.grafias %}{{ grafia }} ({{ qtd }}){% if not loop.last %}, {% endif %}{% endfor %}</div>
+                                {% endif %}
+                                {% if g.parecidos %}
+                                    <div class="adm-parecido">parecido com: {{ g.parecidos | join(', ') }}</div>
+                                {% endif %}
+                            </td>
+                            <td class="qtd">{{ g.total }}x</td>
+                            <td style="white-space: nowrap; text-align: right;">
+                                {% if not g.eh_finalista %}
+                                <button class="btn-mini ouro" name="acao" value="add_finalista" data-nome="{{ g.nome }}" data-total="{{ g.total }}"
+                                        onclick="this.form.nome.value=this.dataset.nome; this.form.citacoes.value=this.dataset.total;">+ finalista</button>
+                                {% endif %}
+                                {% if g.juntado %}
+                                <button class="btn-mini" name="acao" value="separar" data-chave="{{ g.chave }}"
+                                        onclick="this.form.chave.value=this.dataset.chave;">separar</button>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </table>
+                    <input type="hidden" name="nome" value="">
+                    <input type="hidden" name="citacoes" value="">
+                    <input type="hidden" name="chave" value="">
+                    <div class="adm-inline">
+                        <input type="text" name="nome_final" onkeydown="if (event.key === 'Enter') { event.preventDefault(); this.nextElementSibling.click(); }" placeholder="Marque os nomes acima e escreva o nome certo (ex: Julia)">
+                        <button class="btn-mini" name="acao" value="juntar">JUNTAR MARCADOS</button>
+                    </div>
+                </form>
+                <form method="POST" action="/admin/premios/acao" class="adm-inline">
+                    <input type="hidden" name="acao" value="top_n">
+                    <input type="hidden" name="categoria_id" value="{{ cat.id }}">
+                    <span style="font-size: 0.8rem;">Usar os</span>
+                    <select name="n">
+                        <option value="3">3</option>
+                        <option value="4">4</option>
+                        <option value="5">5</option>
+                    </select>
+                    <span style="font-size: 0.8rem;">mais citados como finalistas</span>
+                    <button class="btn-mini ouro">OK</button>
+                </form>
+                {% else %}
+                    <p class="adm-vazio">Ninguém indicou ainda.</p>
+                {% endif %}
+            </div>
+
+            <!-- ETAPA 2: FINALISTAS E VOTOS -->
+            <div>
+                <div class="adm-bloco-titulo">// FINALISTAS E VOTOS ({{ cat.total_votos }})</div>
+                {% for f in cat.finalistas %}
+                <div class="adm-finalista">
+                    <div class="adm-finalista-linha">
+                        <span>{{ f.nome }} <span class="adm-grafias">({{ f.citacoes }} citações)</span></span>
+                        <span>
+                            <span class="adm-num">{{ f.votos }} voto{% if f.votos != 1 %}s{% endif %}</span>
+                            <form method="POST" action="/admin/premios/acao" style="display: inline;" data-votos="{{ f.votos }}" onsubmit="return this.dataset.votos === '0' || confirm('Esse finalista já tem votos. Remover mesmo?');">
+                                <input type="hidden" name="acao" value="remover_finalista">
+                                <input type="hidden" name="categoria_id" value="{{ cat.id }}">
+                                <input type="hidden" name="finalista_id" value="{{ f.id }}">
+                                <button class="btn-mini vermelho">x</button>
+                            </form>
+                        </span>
+                    </div>
+                    <div class="adm-barra"><div style="width: {{ (100 * f.votos / cat.total_votos) | round | int if cat.total_votos else 0 }}%;"></div></div>
+                </div>
+                {% else %}
+                    <p class="adm-vazio">Nenhum finalista escolhido.</p>
+                {% endfor %}
+                <form method="POST" action="/admin/premios/acao" class="adm-inline">
+                    <input type="hidden" name="acao" value="add_finalista">
+                    <input type="hidden" name="categoria_id" value="{{ cat.id }}">
+                    <input type="text" name="nome" placeholder="Adicionar finalista à mão">
+                    <button class="btn-mini">+</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+
+    <form method="POST" action="/admin/premios/acao" class="adm-resumo adm-inline">
+        <input type="hidden" name="acao" value="add_categoria">
+        <input type="text" name="nome" placeholder="Nova categoria">
+        <button class="btn-mini ouro">+ CATEGORIA</button>
+    </form>
+</div>
+{% endblock %}

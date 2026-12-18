@@ -21,6 +21,7 @@
         <div class="nav-links" id="navLinks">
             <a href="/">Home</a>
             <a href="/cronograma">Cronograma</a>
+            <a href="/premios" style="color: var(--neon-gold);">Prêmios</a>
             {% if session.get('nivel_acesso') in ['admin', 'superadmin'] %}
             <a href="/portaria" style="color: #00a8ff;">Portaria</a>
             {% endif %}
@@ -36,6 +37,7 @@
                             
                             <a href="/admin" style="color: #fff !important;">> Painel de Batalhas</a>
                             <a href="/portaria" style="color: #00a8ff !important;">> Portaria & Acesso</a>
+                            <a href="/admin/premios" style="color: var(--neon-gold) !important;">> Prêmios (votação)</a>
                             
                             {% if session.get('nivel_acesso') == 'superadmin' %}
                                 <a href="/admin/agenda" style="color: #fff !important;">> Gerenciar Agenda</a>
