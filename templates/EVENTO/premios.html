@@ -16,9 +16,6 @@
 
     {% if etapa == 'indicacoes' %}
         <p class="premios-sub">// ETAPA 1: INDICAÇÕES<br>Escreva quem você acha que merece cada prêmio. Pode deixar em branco o que não souber.</p>
-        {% if not logado %}
-            <div class="premio-aviso">Faça <a href="/login" style="color: var(--neon-gold);">login</a> para mandar suas indicações.</div>
-        {% else %}
             <form method="POST">
                 {% for cat in categorias %}
                 <div class="premio-card">
@@ -28,13 +25,9 @@
                 {% endfor %}
                 <button type="submit" class="btn btn-green premio-enviar">ENVIAR INDICAÇÕES</button>
             </form>
-        {% endif %}
 
     {% elif etapa == 'votacao' %}
         <p class="premios-sub">// ETAPA 2: VOTAÇÃO FINAL<br>Esses foram os mais citados. Escolha um em cada categoria.</p>
-        {% if not logado %}
-            <div class="premio-aviso">Faça <a href="/login" style="color: var(--neon-gold);">login</a> para votar.</div>
-        {% else %}
             <form method="POST">
                 {% for cat in categorias if finalistas.get(cat.id) %}
                 <div class="premio-card">
@@ -53,7 +46,6 @@
                 {% endfor %}
                 <button type="submit" class="btn btn-green premio-enviar">CONFIRMAR VOTOS</button>
             </form>
-        {% endif %}
 
     {% elif etapa == 'encerrada' %}
         <p class="premios-sub">// VOTAÇÃO ENCERRADA<br>Obrigado por votar! Os vencedores vão aparecendo aqui conforme forem anunciados.</p>
