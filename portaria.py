@@ -1,9 +1,9 @@
 from flask import Blueprint, render_template, request, redirect, session, jsonify
 import psycopg2
+from db import conectar
 
 # Cria o "módulo" da portaria
 portaria_bp = Blueprint('portaria', __name__)
-URL_BANCO = 'postgresql://neondb_owner:npg_F4Lr8SMQBqYy@ep-snowy-fog-ad66vpfz-pooler.c-2.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require'
 
 @portaria_bp.route('/portaria')
 def painel_portaria():
@@ -24,7 +24,7 @@ def venda_porta():
         import random
         email_gerado = f"porta_{random.randint(10000, 99999)}@nextmove.local"
         
-        conn = psycopg2.connect(URL_BANCO)
+        conn = conectar()
         cursor = conn.cursor()
         try:
             cursor.execute('INSERT INTO usuarios (nome_completo, email, senha, nivel_acesso) VALUES (%s, %s, %s, %s) RETURNING id', 
@@ -75,7 +75,7 @@ def pagina_checkin(tipo_lista):
     }
     tipos_permitidos = regras_listas.get(tipo_lista, [])
 
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
     try:
         query = '''
@@ -105,7 +105,7 @@ def confirmar_checkin(ingresso_id):
     if session.get('nivel_acesso') not in ['admin', 'superadmin']:
         return jsonify({'status': 'erro', 'mensagem': 'Sem permissão'})
 
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
     try:
         cursor.execute('UPDATE ingressos SET checkin_realizado = TRUE WHERE id = %s', (ingresso_id,))
@@ -127,7 +127,7 @@ def venda_antecipada():
         email = request.form.get('email').strip().lower()
         tipo = request.form.get('tipo_ingresso')
 
-        conn = psycopg2.connect(URL_BANCO)
+        conn = conectar()
         cursor = conn.cursor()
         
         try:

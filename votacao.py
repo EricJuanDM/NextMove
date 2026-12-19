@@ -1,9 +1,9 @@
 import random
 import psycopg2
 from flask import Blueprint, render_template, request, redirect, url_for, session, jsonify
+from db import conectar
 
 votacao_bp = Blueprint('votacao_bp', __name__)
-URL_BANCO = 'postgresql://neondb_owner:npg_F4Lr8SMQBqYy@ep-snowy-fog-ad66vpfz-pooler.c-2.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require'
 
 # ==========================================
 # O MOTOR DA DUPLA ELIMINAÇÃO (STATE MACHINE)
@@ -35,7 +35,7 @@ def admin():
     nivel = session.get('nivel_acesso')
     if not nivel or nivel.lower() not in ['admin', 'superadmin']: return redirect('/')
 
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
 
     if request.method == 'POST':
@@ -61,7 +61,7 @@ def admin():
 
 @votacao_bp.route('/gerar_bracket_8', methods=['POST'])
 def gerar_bracket_8():
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
 
     # Agora puxamos o ID e o NOME para o Python poder separar os cabeças de chave
@@ -121,7 +121,7 @@ def gerar_bracket_8():
 
 @votacao_bp.route('/vitoria/<int:batalha_id>/<int:vencedor_id>', methods=['POST'])
 def registrar_vitoria(batalha_id, vencedor_id):
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
 
     cursor.execute("SELECT pool, competidor1_id, competidor2_id FROM batalhas_suico WHERE id = %s", (batalha_id,))
@@ -153,7 +153,7 @@ def registrar_vitoria(batalha_id, vencedor_id):
 
 @votacao_bp.route('/deletar_competidor/<int:id>')
 def deletar_competidor(id):
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
     cursor.execute('DELETE FROM competidores WHERE id = %s', (id,))
     conn.commit()
@@ -162,7 +162,7 @@ def deletar_competidor(id):
 
 @votacao_bp.route('/resetar_torneio', methods=['POST'])
 def resetar_torneio():
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
     cursor.execute('DELETE FROM palpites') 
     cursor.execute('DELETE FROM batalhas_suico')
@@ -180,7 +180,7 @@ def pagina_batalhas():
     usuario_logado_id = session.get('usuario_id') 
     if not usuario_logado_id: return redirect('/login')
 
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
     cursor.execute('''SELECT b.id, b.pool, b.status, b.vencedor_id, c1.id, c1.nome, c2.id, c2.nome 
                       FROM batalhas_suico b 
@@ -202,7 +202,7 @@ def enviar_palpite(batalha_id, competidor_id):
     if not usuario_logado_id:
         return jsonify({'status': 'erro', 'mensagem': 'Você precisa fazer login para votar.'})
 
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
 
     try:
@@ -227,7 +227,7 @@ def enviar_palpite(batalha_id, competidor_id):
 
 @votacao_bp.route('/ranking_bolao')
 def ranking_bolao():
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
     
     cursor.execute('''
@@ -246,7 +246,7 @@ def ranking_bolao():
 
 @votacao_bp.route('/desfazer/<int:batalha_id>', methods=['POST'])
 def desfazer_vitoria(batalha_id):
-    conn = psycopg2.connect(URL_BANCO)
+    conn = conectar()
     cursor = conn.cursor()
 
     cursor.execute("SELECT pool FROM batalhas_suico WHERE id = %s", (batalha_id,))
