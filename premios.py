@@ -9,6 +9,7 @@ Admin: vê os votos e vai revelando o vencedor de cada categoria.
 """
 import difflib
 import re
+import uuid
 import unicodedata
 from collections import Counter, defaultdict
 
@@ -73,7 +74,8 @@ def criar_tabelas(conn):
         CREATE TABLE IF NOT EXISTS premio_indicacoes (
             id SERIAL PRIMARY KEY,
             categoria_id INTEGER REFERENCES premio_categorias(id) ON DELETE CASCADE,
-            usuario_id INTEGER NOT NULL,
+            usuario_id INTEGER,
+            votante TEXT,
             texto TEXT NOT NULL,
             criado_em TIMESTAMP DEFAULT NOW(),
             UNIQUE (categoria_id, usuario_id)
@@ -100,11 +102,18 @@ def criar_tabelas(conn):
             id SERIAL PRIMARY KEY,
             categoria_id INTEGER REFERENCES premio_categorias(id) ON DELETE CASCADE,
             finalista_id INTEGER REFERENCES premio_finalistas(id) ON DELETE CASCADE,
-            usuario_id INTEGER NOT NULL,
+            usuario_id INTEGER,
+            votante TEXT,
             criado_em TIMESTAMP DEFAULT NOW(),
             UNIQUE (categoria_id, usuario_id)
         )
     ''')
+    # Votar sem login: cada pessoa é identificada por um "votante" guardado no navegador dela
+    for tabela in ('premio_indicacoes', 'premio_votos'):
+        cur.execute(f'ALTER TABLE {tabela} ADD COLUMN IF NOT EXISTS votante TEXT')
+        cur.execute(f'ALTER TABLE {tabela} ALTER COLUMN usuario_id DROP NOT NULL')
+        cur.execute(f"UPDATE {tabela} SET votante = 'u' || usuario_id WHERE votante IS NULL AND usuario_id IS NOT NULL")
+        cur.execute(f'CREATE UNIQUE INDEX IF NOT EXISTS {tabela}_votante ON {tabela} (categoria_id, votante)')
     cur.execute("INSERT INTO premio_config (chave, valor) VALUES ('etapa', 'fechada') ON CONFLICT (chave) DO NOTHING")
     cur.execute('SELECT COUNT(*) FROM premio_categorias')
     if cur.fetchone()[0] == 0:
@@ -123,6 +132,16 @@ def normalizar(texto):
     texto = ''.join(c for c in texto if not unicodedata.combining(c))
     texto = re.sub(r'[^a-z0-9& ]+', ' ', texto.lower())
     return re.sub(r'\s+', ' ', texto).strip()
+
+
+def pegar_votante():
+    """Identifica quem está votando, sem login: logado usa a conta, senão um código guardado no navegador."""
+    if session.get('usuario_id'):
+        return f"u{session['usuario_id']}"
+    if not session.get('votante'):
+        session['votante'] = 'v' + uuid.uuid4().hex
+        session.permanent = True  # o código fica no navegador por 31 dias
+    return session['votante']
 
 
 def eh_admin():
@@ -204,27 +223,26 @@ def premios():
         etapa = pegar_etapa(cur)
         categorias = pegar_categorias(cur)
         usuario_id = session.get('usuario_id')
+        votante = pegar_votante()
 
         if request.method == 'POST':
-            if not usuario_id:
-                return redirect('/login')
             if etapa == 'indicacoes':
                 # Tudo numa consulta só para salvar e outra para apagar os campos deixados em branco
                 salvar, apagar = [], []
                 for cat in categorias:
                     texto = (request.form.get(f'cat_{cat["id"]}') or '').strip()[:80]
                     if texto:
-                        salvar.append((cat['id'], usuario_id, texto))
+                        salvar.append((cat['id'], usuario_id, votante, texto))
                     else:
                         apagar.append(cat['id'])
                 if salvar:
                     execute_values(cur, '''
-                        INSERT INTO premio_indicacoes (categoria_id, usuario_id, texto) VALUES %s
-                        ON CONFLICT (categoria_id, usuario_id) DO UPDATE SET texto = EXCLUDED.texto, criado_em = NOW()
+                        INSERT INTO premio_indicacoes (categoria_id, usuario_id, votante, texto) VALUES %s
+                        ON CONFLICT (categoria_id, votante) DO UPDATE SET texto = EXCLUDED.texto, criado_em = NOW()
                     ''', salvar)
                 if apagar:
-                    cur.execute('DELETE FROM premio_indicacoes WHERE usuario_id = %s AND categoria_id = ANY(%s)',
-                                (usuario_id, apagar))
+                    cur.execute('DELETE FROM premio_indicacoes WHERE votante = %s AND categoria_id = ANY(%s)',
+                                (votante, apagar))
                 conn.commit()
                 flash('Indicações salvas! Você pode voltar e mudar até a etapa 1 fechar.')
             elif etapa == 'votacao':
@@ -234,11 +252,11 @@ def premios():
                 for cat in categorias:
                     escolhido = request.form.get(f'cat_{cat["id"]}') or ''
                     if escolhido.isdigit() and finalista_da_categoria.get(int(escolhido)) == cat['id']:
-                        votos.append((cat['id'], int(escolhido), usuario_id))
+                        votos.append((cat['id'], int(escolhido), usuario_id, votante))
                 if votos:
                     execute_values(cur, '''
-                        INSERT INTO premio_votos (categoria_id, finalista_id, usuario_id) VALUES %s
-                        ON CONFLICT (categoria_id, usuario_id) DO UPDATE SET finalista_id = EXCLUDED.finalista_id, criado_em = NOW()
+                        INSERT INTO premio_votos (categoria_id, finalista_id, usuario_id, votante) VALUES %s
+                        ON CONFLICT (categoria_id, votante) DO UPDATE SET finalista_id = EXCLUDED.finalista_id, criado_em = NOW()
                     ''', votos)
                 conn.commit()
                 flash('Votos salvos! Você pode mudar seu voto até a votação fechar.')
@@ -246,11 +264,11 @@ def premios():
 
         # Respostas que a pessoa já deu (para preencher o formulário)
         minhas = {}
-        if usuario_id and etapa == 'indicacoes':
-            cur.execute('SELECT categoria_id, texto FROM premio_indicacoes WHERE usuario_id = %s', (usuario_id,))
+        if etapa == 'indicacoes':
+            cur.execute('SELECT categoria_id, texto FROM premio_indicacoes WHERE votante = %s', (votante,))
             minhas = dict(cur.fetchall())
-        elif usuario_id and etapa == 'votacao':
-            cur.execute('SELECT categoria_id, finalista_id FROM premio_votos WHERE usuario_id = %s', (usuario_id,))
+        elif etapa == 'votacao':
+            cur.execute('SELECT categoria_id, finalista_id FROM premio_votos WHERE votante = %s', (votante,))
             minhas = dict(cur.fetchall())
 
         finalistas = defaultdict(list)
@@ -262,8 +280,7 @@ def premios():
         vencedores = calcular_vencedores(cur, [c for c in categorias if c['revelada']])
 
         return render_template('EVENTO/premios.html', etapa=etapa, categorias=categorias,
-                               minhas=minhas, finalistas=finalistas, vencedores=vencedores,
-                               logado=bool(usuario_id))
+                               minhas=minhas, finalistas=finalistas, vencedores=vencedores)
     finally:
         conn.close()
 
@@ -312,8 +329,8 @@ def admin_premios():
         etapa = pegar_etapa(cur)
         categorias = pegar_categorias(cur)
 
-        cur.execute('''SELECT (SELECT COUNT(DISTINCT usuario_id) FROM premio_indicacoes),
-                              (SELECT COUNT(DISTINCT usuario_id) FROM premio_votos)''')
+        cur.execute('''SELECT (SELECT COUNT(DISTINCT votante) FROM premio_indicacoes),
+                              (SELECT COUNT(DISTINCT votante) FROM premio_votos)''')
         pessoas_indicaram, pessoas_votaram = cur.fetchone()
 
         # Poucas consultas para tudo (antes eram 2 por categoria)
