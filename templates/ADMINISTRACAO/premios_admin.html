@@ -153,5 +153,13 @@
         <input type="text" name="nome" placeholder="Nova categoria">
         <button class="btn-mini ouro">+ CATEGORIA</button>
     </form>
+
+    <form method="POST" action="/admin/premios/acao" class="adm-resumo adm-inline" style="border-color: var(--neon-red);"
+          onsubmit="return confirm('Apagar TODAS as indicações, finalistas e votos? Não dá para desfazer.');">
+        <input type="hidden" name="acao" value="zerar">
+        <span style="color: var(--neon-red); font-size: 0.8rem;">ZERAR VOTAÇÃO (apaga indicações, finalistas e votos; mantém as categorias). Digite ZERAR:</span>
+        <input type="text" name="confirmacao" placeholder="ZERAR" autocomplete="off" style="max-width: 140px;">
+        <button class="btn-mini vermelho">ZERAR TUDO</button>
+    </form>
 </div>
 {% endblock %}

@@ -415,6 +415,19 @@ def admin_premios_acao():
             if nome:
                 cur.execute('INSERT INTO premio_categorias (nome, ordem) VALUES (%s, (SELECT COALESCE(MAX(ordem), 0) + 1 FROM premio_categorias))', (nome,))
 
+        elif acao == 'zerar':
+            # Apaga indicações, apelidos, finalistas e votos; mantém as categorias e fecha a votação
+            if request.form.get('confirmacao', '').strip().upper() == 'ZERAR':
+                cur.execute('DELETE FROM premio_votos')
+                cur.execute('DELETE FROM premio_finalistas')
+                cur.execute('DELETE FROM premio_apelidos')
+                cur.execute('DELETE FROM premio_indicacoes')
+                cur.execute('UPDATE premio_categorias SET revelada = FALSE')
+                cur.execute("UPDATE premio_config SET valor = 'fechada' WHERE chave = 'etapa'")
+                flash('Votação zerada: indicações, finalistas e votos apagados. A etapa voltou para Fechada.')
+            else:
+                flash('Para zerar, digite ZERAR na caixa de confirmação.')
+
         elif acao == 'remover_categoria':
             cur.execute('DELETE FROM premio_categorias WHERE id = %s', (cat_id,))
             ancora = ''
